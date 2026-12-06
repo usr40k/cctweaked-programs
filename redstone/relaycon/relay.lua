@@ -1588,6 +1588,8 @@ local HELP_ITEMS = {
     { "P", "Pause / clear manual override" },
     { "D", "Delete selected (asks first)" },
     { "N", "Pin / unpin (pinned go to top)" },
+    { "U", "Groups: new / edit / limits" },
+    { "Enter on a group", "Fold it, or open its popup" },
     { ", and .", "Move relay up / down" },
     { "V", "Cycle list style" },
     { "C", "Display settings" },
