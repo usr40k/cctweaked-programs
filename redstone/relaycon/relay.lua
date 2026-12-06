@@ -901,7 +901,13 @@ local function drawUI(target, activeSelectedId, offset, banner, emptyMessage, sh
     local availableRows = math.max(0, h - contentStartY)
     local viewH = math.max(1, math.floor(availableRows / rowsPerItem))
 
-    local list = buildDisplayList()
+    -- Monitors have no popups: they always show groups as foldable sections
+    local mode = (not showToolbar and not isPocket) and "collapse" or groupMode
+    local list = buildDisplayList(mode)
+    local numberOf, relayCount = {}, 0
+    for i, it in ipairs(list) do
+        if not it.isHeader then relayCount = relayCount + 1; numberOf[i] = relayCount end
+    end
     local totalItems = #list
 
     if activeSelectedId then
@@ -942,6 +948,7 @@ local function drawUI(target, activeSelectedId, offset, banner, emptyMessage, sh
             end
 
             local pinMark = r.pinned and "*" or ""
+            local ind = (mode == "collapse" and groupOf(r)) and "  " or ""
             local badge = relayBadge(r)
             local badgeStr = (badge ~= "") and (" [" .. badge .. "]") or ""
             local nameFg = isSelected and pal.selFg or pal.fg
@@ -971,12 +978,37 @@ local function drawUI(target, activeSelectedId, offset, banner, emptyMessage, sh
                 end
             end
 
-            if uiStyle == "spacious" then
+            if r.isHeader then
+                local hbg = isSelected and pal.selBg or pal.headerBg
+                for rr = 0, rowsPerItem - 1 do
+                    if lineY + rr <= h - 1 then
+                        setColors(target, pal.headerFg, hbg)
+                        target.setCursorPos(1, lineY + rr)
+                        target.write(string.rep(" ", w - 1))
+                    end
+                end
+                local mark = r.popup and ">" or (r.folded and "+" or "-")
+                local label = string.format("[%s] %s", mark, r.group)
+                local info = string.format("%d/%d on", r.on, r.count)
+                if r.max > 0 then info = info .. string.format(" max %d", r.max) end
+                local full = (r.max > 0 and r.on >= r.max)
+                setColors(target, isSelected and pal.selFg or pal.headerFg, hbg)
+                target.setCursorPos(2, lineY)
+                target.write(label:sub(1, math.max(1, w - 2)))
+                setColors(target, full and colors.orange or (isSelected and pal.selFg or pal.headerFg), hbg)
+                if w - 2 - #label > #info + 1 then
+                    target.setCursorPos(w - #info, lineY)
+                    target.write(info)
+                elseif rowsPerItem > 1 and lineY + 1 <= h - 1 then
+                    target.setCursorPos(2, lineY + 1)
+                    target.write(info:sub(1, math.max(1, w - 2)))
+                end
+            elseif uiStyle == "spacious" then
                 -- Row 1: name on its own line
                 clearRow(lineY)
                 setColors(target, nameFg, bg)
                 target.setCursorPos(2, lineY)
-                target.write(string.format("%d.%s%s", itemPos, pinMark, r.name or "Relay"):sub(1, math.max(1, w - 2)))
+                target.write(string.format("%s%d.%s%s", ind, numberOf[itemPos], pinMark, r.name or "Relay"):sub(1, math.max(1, w - 2)))
                 -- Row 2: state + badges
                 if lineY + 1 <= h - 1 then
                     clearRow(lineY + 1)
@@ -999,7 +1031,7 @@ local function drawUI(target, activeSelectedId, offset, banner, emptyMessage, sh
                 drawStatusAndState(lineY)
                 setColors(target, nameFg, bg)
                 target.setCursorPos(7, lineY)
-                target.write(string.format("%d.%s%s%s", itemPos, pinMark, r.name or "Relay", badgeStr):sub(1, math.max(1, w - 8)))
+                target.write(string.format("%s%d.%s%s%s", ind, numberOf[itemPos], pinMark, r.name or "Relay", badgeStr):sub(1, math.max(1, w - 8)))
                 if lineY + 1 <= h - 1 then
                     clearRow(lineY + 1)
                     setColors(target, colors.lightGray, bg)
@@ -1011,7 +1043,7 @@ local function drawUI(target, activeSelectedId, offset, banner, emptyMessage, sh
                 clearRow(lineY)
                 drawStatusAndState(lineY)
                 setColors(target, nameFg, bg)
-                local fullLabel = string.format("%d.%s%s%s", itemPos, pinMark, r.name or "Relay", badgeStr)
+                local fullLabel = string.format("%s%d.%s%s%s", ind, numberOf[itemPos], pinMark, r.name or "Relay", badgeStr)
                 local avail = math.max(1, w - 8)
                 target.setCursorPos(7, lineY)
                 target.write(fullLabel:sub(1, avail))
@@ -1028,7 +1060,7 @@ local function drawUI(target, activeSelectedId, offset, banner, emptyMessage, sh
                 clearRow(lineY)
                 drawStatusAndState(lineY)
                 setColors(target, nameFg, bg)
-                local fullLabel = string.format("%d.%s%s%s", itemPos, pinMark, r.name or "Relay", badgeStr)
+                local fullLabel = string.format("%s%d.%s%s%s", ind, numberOf[itemPos], pinMark, r.name or "Relay", badgeStr)
                 if w > 36 then
                     fullLabel = fullLabel .. string.format(" (%s:%s)", r.relayName or "relay", r.side or "top")
                 end
@@ -1393,15 +1425,18 @@ local function editRelayForm(defaults)
         relayName = defaults.relayName or "redstone_relay_0",
         side = defaults.side or "top",
         mode = defaults.mode or "toggle",
+        group = defaults.group or "",
     }
     local fields = {
         { key = "name", label = "Name:", type = "text" },
         { key = "relayName", label = "Peripheral ID:", type = "text" },
         { key = "side", label = "Output Side:", type = "choice", choices = SIDES },
         { key = "mode", label = "Mode:", type = "choice", choices = { "toggle", "pulse_on", "pulse_off" } },
+        { key = "group", label = "Group (blank = none):", type = "text" },
     }
     if not runForm(term, "RELAY CONFIGURATION", fields, state) then return nil end
-    return { name = state.name, relayName = state.relayName, side = state.side, mode = state.mode }
+    local grp = tostring(state.group or ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 24)
+    return { name = state.name, relayName = state.relayName, side = state.side, mode = state.mode, group = grp }
 end
 
 -- Returns {autoTime, autoRedstone, autoSensor, autoGPS} if saved, nil if cancelled.
@@ -1483,12 +1518,14 @@ local function editSettingsForm()
         overflowMode = overflowMode,
         colorScheme = colorScheme,
         monitorScale = tostring(monitorScale),
+        groupMode = groupMode,
     }
     local fields = {
         { key = "textSize", label = "Text Size:", type = "choice", choices = { "0.5", "1.0", "1.5", "2.0" }, visible = function() return isPocket end },
         { key = "uiStyle", label = "List Style:", type = "choice", choices = { "compact", "detailed", "spacious" } },
         { key = "overflowMode", label = "Long Names (compact):", type = "choice", choices = { "truncate", "scroll", "wrap" } },
         { key = "colorScheme", label = "Color Scheme:", type = "choice", choices = { "default", "dark", "mono", "highcontrast" } },
+        { key = "groupMode", label = "Groups show as:", type = "choice", choices = { "collapse", "popup" } },
         { key = "monitorScale", label = "Monitor Scale:", type = "choice", choices = { "0.5", "1.0", "1.5", "2.0" }, visible = function() return not isPocket end },
     }
     if not runForm(term, "DISPLAY SETTINGS", fields, state) then return false end
@@ -1496,6 +1533,7 @@ local function editSettingsForm()
     uiStyle = state.uiStyle
     overflowMode = state.overflowMode
     colorScheme = state.colorScheme
+    groupMode = state.groupMode
     if isPocket then
         textSize = tonumber(state.textSize) or textSize
         if term.setTextScale then pcall(term.setTextScale, textSize) end
@@ -1711,6 +1749,46 @@ local function hostSetState(idOrName, state, side)
     commit()
 end
 
+local function hostEditGroup(name, d)
+    if d.delete then
+        for _, r in ipairs(relays) do if r.group == name then r.group = nil end end
+        groups[name] = nil
+        collapsedGroups[name] = nil
+        commit()
+        return
+    end
+    ensureGroup(name)
+    local g = groups[name]
+    g.max = math.max(0, math.floor(tonumber(d.max) or 0))
+    g.overflow = (d.overflow == "oldest") and "oldest" or "block"
+    local final = name
+    local nn = tostring(d.newName or name):gsub("^%s+", ""):gsub("%s+$", "")
+    if nn ~= "" and nn ~= name and #nn <= 24 then
+        groups[nn], groups[name] = g, nil
+        for _, r in ipairs(relays) do if r.group == name then r.group = nn end end
+        if collapsedGroups[name] then collapsedGroups[nn], collapsedGroups[name] = true, nil end
+        final = nn
+    end
+    -- a lowered limit trims the oldest extras right away
+    if g.max > 0 then
+        local on = {}
+        for _, r in ipairs(relays) do if r.group == final and r.state then on[#on + 1] = r end end
+        table.sort(on, function(a, b) return (a.onAt or 0) < (b.onAt or 0) end)
+        for i = 1, #on - g.max do setRelayState(on[i], false) end
+    end
+    commit()
+end
+
+local function hostGroupOff(name)
+    for _, r in ipairs(relays) do
+        if r.group == name and r.state then
+            r.override = true
+            setRelayState(r, false)
+        end
+    end
+    commit()
+end
+
 local function hostDeleteRelay(id)
     local idx = findRelayIndexById(id)
     if not idx then return end
@@ -1738,6 +1816,12 @@ local function currentToast()
     return nil
 end
 
+-- Group-limit messages: shown here and mirrored to every pocket
+notify = function(text, level)
+    setToast(text, level)
+    if not isPocket and send then send({ cmd = "notice", text = text, level = level }) end
+end
+
 -- One entry point for every relay command. The base applies it directly; a
 -- pocket just forwards it and waits for the base's "sync". Network commands
 -- arriving at the base go through the very same function.
@@ -1750,6 +1834,8 @@ local function hostExec(msg)
     elseif c == "setPaused" and msg.id then hostSetPaused(msg.id)
     elseif c == "setPinned" and msg.id then hostSetPinned(msg.id)
     elseif c == "deleteRelay" and msg.id then hostDeleteRelay(msg.id)
+    elseif c == "editGroup" and type(msg.name) == "string" and type(msg.data) == "table" then hostEditGroup(msg.name, msg.data)
+    elseif c == "groupOff" and type(msg.name) == "string" then hostGroupOff(msg.name)
     elseif c == "moveRelay" and msg.id and msg.dir then hostMoveRelay(msg.id, msg.dir)
     elseif c == "setState" and msg.id ~= nil and msg.state ~= nil then hostSetState(msg.id, msg.state, msg.side)
     else return nil end
@@ -2181,6 +2267,127 @@ local function footerToast(w, h)
     return true
 end
 
+-- Groups: popup, edit form, management menu --------------------------------
+
+local function persistView()
+    if isPocket then saveClientState() else saveConfig() end
+end
+
+local function editGroupForm(name)
+    local cfg = groups[name] or { max = 0, overflow = "block" }
+    local state = { name = name, max = cfg.max or 0, overflow = cfg.overflow or "block", delete = false }
+    local fields = {
+        { key = "name", label = "Group name:", type = "text" },
+        { key = "max", label = "Max ON at once (0 = no limit):", type = "number" },
+        { key = "overflow", label = "When full:", type = "choice", choices = { "block", "oldest" } },
+        { key = "delete", label = "Delete group (relays stay):", type = "bool", visible = function() return groups[name] ~= nil end },
+    }
+    if not runForm(term, groups[name] and ("GROUP: " .. name) or "NEW GROUP", fields, state) then return end
+    local newName = tostring(state.name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if groups[name] == nil and newName == "" then return end
+    if state.delete and not confirmDialog("DELETE GROUP", 'Delete group "' .. name .. '"? Its relays are kept, just ungrouped.') then
+        state.delete = false
+    end
+    sendRelayCmd({ cmd = "editGroup", name = (groups[name] or newName == "") and name or newName,
+        data = { newName = newName, max = tonumber(state.max) or 0, overflow = state.overflow, delete = state.delete } })
+end
+
+-- Popup listing one group's relays; toggles go through the normal commands.
+local function groupPopup(name)
+    local sel = 1
+    while true do
+        local w, h = term.getSize()
+        local pal = palette()
+        local members = {}
+        for _, r in ipairs(relays) do if r.group == name then members[#members + 1] = r end end
+        local on = groupStats(name)
+        local max = tonumber((groups[name] or {}).max) or 0
+        sel = math.max(1, math.min(sel, math.max(1, #members)))
+        local rowsPer = 2
+        local view = math.max(1, math.floor((h - 2) / rowsPer))
+        local top = math.max(0, math.min(sel - view, math.max(0, #members - view)))
+
+        setColors(term, pal.fg, pal.bg)
+        term.clear()
+        setColors(term, pal.headerFg, pal.headerBg)
+        term.setCursorPos(1, 1)
+        local title = string.format(" %s  %d/%d on%s", name, on, #members, max > 0 and (" (max " .. max .. ")") or "")
+        term.write((title .. string.rep(" ", w)):sub(1, w))
+        if #members == 0 then
+            setColors(term, colors.lightGray, pal.bg)
+            term.setCursorPos(2, 3); term.write("No relays in this group.")
+        end
+        for i = 1, view do
+            local r = members[top + i]
+            if not r then break end
+            local y = 2 + (i - 1) * rowsPer
+            local isSel = (top + i == sel)
+            local bg = isSel and pal.selBg or pal.bg
+            setColors(term, pal.fg, bg)
+            term.setCursorPos(1, y); term.write(string.rep(" ", w - 1))
+            if r.state then setColors(term, colors.white, pal.onBg); term.setCursorPos(2, y); term.write(" ON ")
+            else setColors(term, colors.white, pal.offBg); term.setCursorPos(2, y); term.write(" OFF ") end
+            setColors(term, isSel and pal.selFg or pal.fg, bg)
+            term.setCursorPos(8, y)
+            term.write(tostring(r.name or "Relay"):sub(1, math.max(1, w - 9)))
+        end
+        setColors(term, pal.footerFg, pal.footerBg)
+        term.setCursorPos(1, h); term.write(string.rep(" ", w)); term.setCursorPos(1, h)
+        term.write((" Enter toggle  O all off  E edit  Esc"):sub(1, w))
+        footerToast(w, h)
+
+        local ev, p1, p2, p3 = uiPull({ modem_message = true, timer = true })
+        if ev == "key" then
+            if p1 == keys.up then sel = sel - 1
+            elseif p1 == keys.down then sel = sel + 1
+            elseif (p1 == keys.enter or p1 == keys.space) and members[sel] then
+                sendRelayCmd({ cmd = "toggle", id = members[sel].id })
+            elseif p1 == keys.o then sendRelayCmd({ cmd = "groupOff", name = name })
+            elseif p1 == keys.e then editGroupForm(name); if not groups[name] then return end
+            elseif p1 == keys.escape or p1 == keys.backspace then return end
+        elseif ev == "mouse_scroll" then
+            sel = sel + p1
+        elseif ev == "mouse_click" then
+            if p3 >= 2 and p3 <= h - 1 then
+                local idx = top + math.floor((p3 - 2) / rowsPer) + 1
+                if members[idx] then
+                    sel = idx
+                    sendRelayCmd({ cmd = "toggle", id = members[idx].id })
+                end
+            elseif p3 == h then
+                return
+            end
+        end
+    end
+end
+
+-- What tapping / Enter on a group header does
+local function activateGroup(name)
+    if groupMode == "popup" then
+        groupPopup(name)
+    else
+        if collapsedGroups[name] then collapsedGroups[name] = nil else collapsedGroups[name] = true end
+        persistView()
+    end
+end
+
+local function groupsMenu()
+    while true do
+        local names = {}
+        for n in pairs(groups) do names[#names + 1] = n end
+        table.sort(names)
+        local items = { { label = "+ New group", action = "\0new" } }
+        for _, n in ipairs(names) do
+            local on, total = groupStats(n)
+            local max = tonumber(groups[n].max) or 0
+            items[#items + 1] = { label = string.format("%s  %d/%d on%s", n, on, total, max > 0 and (" max " .. max) or ""), action = n }
+        end
+        local pick = menuScreen("GROUPS (pick one to edit)", items)
+        if not pick then return end
+        if pick == "\0new" then editGroupForm("") else editGroupForm(pick) end
+    end
+end
+
 local function askText(title, label, default)
     local state = { v = default or "" }
     if not runForm(term, title, { { key = "v", label = label, type = "text" } }, state) then return nil end
@@ -2510,6 +2717,7 @@ local function openMoreMenu()
         { label = "Move up", action = "moveup", enabled = has },
         { label = "Move down", action = "movedown", enabled = has },
         { label = "Delete relay", action = "delete", enabled = has },
+        { label = "Groups...", action = "groups" },
         { label = "Theaters (YouCube)", action = "theaters" },
         { label = "YouCube remote", action = "youcube" },
         { label = "Display settings", action = "settings" },
@@ -2523,8 +2731,21 @@ local function openMoreMenu()
     if pick then runAction(pick) end
 end
 
+local function selectedGroupName()
+    if type(selectedRelayId) == "string" and selectedRelayId:sub(1, 2) == "g:" then
+        return selectedRelayId:sub(3)
+    end
+end
+
 runAction = function(name)
-    if name == "toggle" then
+    local gname = selectedGroupName()
+    if gname and name == "toggle" then
+        activateGroup(gname)
+    elseif gname and name == "edit" then
+        editGroupForm(gname)
+    elseif name == "groups" then
+        groupsMenu()
+    elseif name == "toggle" then
         local r = selectedRelay()
         if r then sendRelayCmd({ cmd = "toggle", id = r.id }) end
     elseif name == "add" then
@@ -2600,7 +2821,7 @@ local KEY_ACTIONS = {
     [keys.p] = "pause", [keys.d] = "delete", [keys.n] = "pin",
     [keys.comma] = "moveup", [keys.period] = "movedown",
     [keys.v] = "style", [keys.c] = "settings", [keys.w] = "network",
-    [keys.h] = "help", [keys.s] = "scale", [keys.y] = "youcube", [keys.g] = "theaters", [keys.m] = "menu",
+    [keys.h] = "help", [keys.s] = "scale", [keys.u] = "groups", [keys.y] = "youcube", [keys.g] = "theaters", [keys.m] = "menu",
 }
 
 -- Handles a click inside the relay list area of the main terminal.
@@ -2623,6 +2844,7 @@ local function handleListClick(x, y, w, h, rowMap, contentStartY, toolbarHits)
     local id = rowMap[y]
     if not id then return end
     selectedRelayId = id
+    if type(id) == "string" then activateGroup(id:sub(3)); return end
     if x <= 7 then sendRelayCmd({ cmd = "toggle", id = id }) end
 end
 
@@ -2749,7 +2971,11 @@ local function runHost()
                 elseif p3 == mh - 1 then scrollOffset = scrollOffset + 1 end
             else
                 local clickedId = monRowMap[p3]
-                if clickedId then
+                if type(clickedId) == "string" then
+                    local g = clickedId:sub(3)
+                    if collapsedGroups[g] then collapsedGroups[g] = nil else collapsedGroups[g] = true end
+                    saveConfig()
+                elseif clickedId then
                     selectedRelayId = clickedId
                     hostToggle(clickedId)
                 end
@@ -2787,11 +3013,14 @@ local function runClient()
                 if type(msg) == "table" then
                     if msg.cmd == "sync" then
                         relays = msg.data or {}
+                        groups = msg.groups or {}
                         lastSyncTime = os.clock()
                         hasEverSynced = true
                         saveClientState()
                     elseif msg.cmd == "clientConfig" and msg.clientId == clientId then
                         applyReceivedClientConfig(msg.data)
+                    elseif msg.cmd == "notice" then
+                        setToast(tostring(msg.text or ""), msg.level)
                     elseif msg.cmd == "yc_theaters" then
                         ycList = { paired = msg.paired or {}, discovered = msg.discovered or {} }
                     elseif msg.cmd == "yc_event" then
