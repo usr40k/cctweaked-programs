@@ -61,6 +61,13 @@ local baseClientSettings = {}
 -- Host-only: paired YouCube theaters  [tid] = { name, secret }
 local theaters = {}
 
+-- Relay groups: relay.group = "Name"; settings live here (synced to pockets)
+--   groups[name] = { max = 0 (0 = unlimited), overflow = "block" | "oldest" }
+local groups = {}
+local groupMode = "collapse"   -- "collapse" (inline, fold/unfold) | "popup" (header opens a popup)
+local collapsedGroups = {}     -- [name] = true; per device, not synced
+local notify = function() end  -- replaced once toasts exist
+
 -- Client-only: identity + connection tracking
 local clientId = nil
 local lastSyncTime = nil
@@ -401,6 +408,9 @@ local function saveConfig()
         knownNetworks = knownNetworks,
         clients = baseClientSettings,
         theaters = theaters,
+        groups = groups,
+        groupMode = groupMode,
+        collapsedGroups = collapsedGroups,
     }))
     f.close()
 end
@@ -420,6 +430,9 @@ local function loadConfig()
             knownNetworks = data.knownNetworks or knownNetworks
             baseClientSettings = data.clients or {}
             theaters = data.theaters or {}
+            groups = data.groups or {}
+            groupMode = data.groupMode or groupMode
+            collapsedGroups = data.collapsedGroups or {}
             nextRelayId = data.nextId or 1
         elseif type(data) == "table" then
             relays = data -- legacy bare-array save file
@@ -455,6 +468,9 @@ local function saveClientState()
         network = networkName,
         knownNetworks = knownNetworks,
         cachedRelays = relays,
+        cachedGroups = groups,
+        groupMode = groupMode,
+        collapsedGroups = collapsedGroups,
     }))
     f.close()
 end
@@ -472,6 +488,9 @@ local function loadClientState()
         networkName = data.network or networkName
         knownNetworks = data.knownNetworks or knownNetworks
         if data.cachedRelays then relays = data.cachedRelays end
+        groups = data.cachedGroups or {}
+        groupMode = data.groupMode or groupMode
+        collapsedGroups = data.collapsedGroups or {}
     end
     if not clientId then
         clientId = generateUUID()
@@ -480,7 +499,7 @@ local function loadClientState()
 end
 
 local function clientSettingsPayload()
-    return { uiStyle = uiStyle, colorScheme = colorScheme, overflowMode = overflowMode, textSize = textSize }
+    return { uiStyle = uiStyle, colorScheme = colorScheme, overflowMode = overflowMode, textSize = textSize, groupMode = groupMode }
 end
 
 local function persistSettings()
@@ -510,15 +529,107 @@ local function findRelayIndexById(id)
     return nil
 end
 
+-- ---------------------------------------------------------------------------
+-- Groups
+-- ---------------------------------------------------------------------------
+
+local function groupOf(r)
+    local g = r and r.group
+    if type(g) == "string" and g ~= "" then return g end
+    return nil
+end
+
+local function ensureGroup(name)
+    if name and not groups[name] then groups[name] = { max = 0, overflow = "block" } end
+end
+
+local function groupStats(name)
+    local on, total = 0, 0
+    for _, r in ipairs(relays) do
+        if r.group == name then
+            total = total + 1
+            if r.state then on = on + 1 end
+        end
+    end
+    return on, total
+end
+
+-- The one place a relay's ON/OFF changes, so group limits can't be bypassed.
+-- auto = true for automations: they never evict other relays and stay quiet.
+-- Returns true if the state was applied.
+local function setRelayState(r, state, auto)
+    state = state and true or false
+    if state and not r.state then
+        local g = groupOf(r)
+        local cfg = g and groups[g]
+        local max = cfg and tonumber(cfg.max) or 0
+        if max > 0 then
+            local others = {}
+            for _, o in ipairs(relays) do
+                if o ~= r and o.group == g and o.state then others[#others + 1] = o end
+            end
+            if #others >= max then
+                if cfg.overflow == "oldest" and not auto then
+                    table.sort(others, function(a, b) return (a.onAt or 0) < (b.onAt or 0) end)
+                    for i = 1, #others - max + 1 do
+                        others[i].state = false
+                        others[i].onAt = nil
+                    end
+                    notify(string.format("%s: turned off oldest (max %d)", g, max), "info")
+                else
+                    if not auto then
+                        notify(string.format("%s is full (%d/%d on)", g, #others, max), "warn")
+                    end
+                    return false
+                end
+            end
+        end
+        r.onAt = (os.epoch and os.epoch("utc")) or 0
+    end
+    if not state then r.onAt = nil end
+    r.state = state
+    return true
+end
+
 -- Pinned relays float to the top; order is preserved within each group.
-local function buildDisplayList()
+-- Grouped relays gather under a header row at the spot of their first member.
+-- mode: "collapse" lists members under the header unless folded; "popup" hides them.
+local function buildDisplayList(mode)
+    mode = mode or groupMode
     local pinned, rest = {}, {}
     for _, r in ipairs(relays) do
         if r.pinned then table.insert(pinned, r) else table.insert(rest, r) end
     end
-    local out = {}
-    for _, r in ipairs(pinned) do table.insert(out, r) end
-    for _, r in ipairs(rest) do table.insert(out, r) end
+    local base = {}
+    for _, r in ipairs(pinned) do table.insert(base, r) end
+    for _, r in ipairs(rest) do table.insert(base, r) end
+
+    local anyGroup = false
+    for _, r in ipairs(base) do if groupOf(r) then anyGroup = true; break end end
+    if not anyGroup then return base end
+
+    local out, seen = {}, {}
+    for _, r in ipairs(base) do
+        local g = groupOf(r)
+        if not g then
+            out[#out + 1] = r
+        elseif not seen[g] then
+            seen[g] = true
+            local members = {}
+            for _, m in ipairs(base) do if m.group == g then members[#members + 1] = m end end
+            local on = 0
+            for _, m in ipairs(members) do if m.state then on = on + 1 end end
+            local cfg = groups[g] or {}
+            local folded = (mode == "popup") or collapsedGroups[g] == true
+            out[#out + 1] = {
+                isHeader = true, id = "g:" .. g, group = g, count = #members, on = on,
+                max = tonumber(cfg.max) or 0, folded = folded, popup = (mode == "popup"),
+            }
+            if not folded then
+                for _, m in ipairs(members) do out[#out + 1] = m end
+            end
+        end
+    end
     return out
 end
 
@@ -554,7 +665,7 @@ end
 
 local function broadcastSync()
     if not isPocket then
-        send({ cmd = "sync", data = relays })
+        send({ cmd = "sync", data = relays, groups = groups })
     end
 end
 
@@ -638,8 +749,7 @@ local function evaluateAutomations()
 
                 if not r.override then
                     if r.state ~= autoTargetState then
-                        r.state = autoTargetState
-                        stateChanged = true
+                        if setRelayState(r, autoTargetState, true) then stateChanged = true end
                     end
                 end
             end
@@ -1516,11 +1626,11 @@ local function hostToggle(id)
     r.override = true
 
     if r.mode == "toggle" then
-        r.state = not r.state
+        if not setRelayState(r, not r.state) then r.override = false; return end
         commit()
     elseif r.mode == "pulse_on" or r.mode == "pulse_off" then
         local activeState = (r.mode == "pulse_on")
-        r.state = activeState
+        if not setRelayState(r, activeState) then r.override = false; return end
         commit()
         local timerID = os.startTimer(0.5)
         activePulses[timerID] = { id = id, targetState = not activeState }
@@ -1531,11 +1641,13 @@ local function hostAddRelay(fields)
     local r = {
         id = nextRelayId,
         name = fields.name, relayName = fields.relayName, side = fields.side, mode = fields.mode,
+        group = (fields.group and fields.group ~= "") and fields.group or nil,
         state = false, paused = false, override = false, pinned = false,
         autoTime = { enabled = false }, autoRedstone = { enabled = false },
         autoSensor = { enabled = false }, autoGPS = { enabled = false },
     }
     nextRelayId = nextRelayId + 1
+    ensureGroup(r.group)
     table.insert(relays, r)
     commit()
     return r
@@ -1545,6 +1657,8 @@ local function hostEditRelay(id, fields)
     local r = findRelayById(id)
     if not r then return end
     r.name, r.relayName, r.side, r.mode = fields.name, fields.relayName, fields.side, fields.mode
+    r.group = (fields.group and fields.group ~= "") and fields.group or nil
+    ensureGroup(r.group)
     commit()
 end
 
@@ -1593,7 +1707,7 @@ local function hostSetState(idOrName, state, side)
     end
     if not r then return end
     r.override = true
-    r.state = state
+    setRelayState(r, state)
     commit()
 end
 
