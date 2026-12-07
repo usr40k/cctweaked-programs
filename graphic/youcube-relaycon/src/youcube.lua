@@ -25,7 +25,7 @@ local function is_lib(libs, lib)
     return false
 end
 
-local libs = { "youcubeapi", "numberformatter", "semver", "argparse", "string_pack", "ycauth", "yctheater", "ycui", "ycbig", "ycnet" }
+local libs = { "youcubeapi", "numberformatter", "semver", "argparse", "string_pack", "ycauth", "yctheater", "ycui", "ycbig", "ycnet", "ycgallery" }
 local lib_paths = { ".", "./lib", "./apis", "./modules", "/", "/lib", "/apis", "/modules" }
 
 -- LevelOS Support
@@ -153,6 +153,21 @@ parser:option "--rs-when"
     :description "Redstone is ON while 'playing' (default) or while 'idle'"
     :target "rs_when"
     :args(1)
+
+parser:option "--search-api"
+    :description "Search API for the gallery (default: Musiclo's public API)"
+    :target "search_api"
+    :args(1)
+
+parser:option "--imgon"
+    :description "imgon-cc image converter URL for thumbnails (default: https://imgon.cyberbit.dev)"
+    :target "imgon"
+    :args(1)
+
+parser:flag "--no-gallery"
+    :description "Disable the thumbnail gallery / search results (search goes straight to the YouCube server)"
+    :target "no_gallery"
+    :action "store_true"
 
 parser:flag "--pair"
     :description "Forget the current hub pairing and show a new pairing code"
@@ -531,6 +546,14 @@ local skip_key = settings.get("youcube.keys.skip") or keys.d
 local restart_key = settings.get("youcube.keys.restart") or keys.r
 local back_key = settings.get("youcube.keys.back") or keys.a
 
+local yc_up_next = {}      -- { {url=, title=} } played after the current video
+local yc_pending_url       -- set by a remote "play" while something is already playing
+local function yc_cleanUrl(u)
+    u = tostring(u or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if #u > 300 or not u:match("^https?://[%w%-%._~:/%?#%[%]@!$&'()*+,;=%%]+$") then return nil end
+    return u
+end
+
 -- Commands from a paired hub (already signature-checked by yctheater).
 yc_handleCommand = function(action, p)
     p = p or {}
@@ -568,6 +591,29 @@ yc_handleCommand = function(action, p)
                 local k = keys[name]
                 if k then os.queueEvent("key", k) end
             end
+        end
+    elseif action == "play" then
+        local url = yc_cleanUrl(p.url)
+        if not url then libs.ycui.toast("Remote sent a bad link", "bad") return end
+        libs.ycui.toast("Remote: playing link", "ok")
+        if yc_state == "playing" then
+            yc_pending_url = url
+            os.queueEvent("youcube:remote_key", skip_key)
+        else
+            os.queueEvent("youcube:remote_play", url)
+        end
+    elseif action == "enqueue" then
+        local url = yc_cleanUrl(p.url)
+        if not url then libs.ycui.toast("Remote sent a bad link", "bad") return end
+        yc_up_next[#yc_up_next + 1] = { url = url, title = p.title and tostring(p.title):sub(1, 60) or nil }
+        libs.ycui.toast("Queued (" .. #yc_up_next .. " up next)", "ok")
+    elseif action == "search" then
+        local q = tostring(p.query or ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 100)
+        if q == "" then return end
+        if yc_state == "playing" then
+            libs.ycui.toast("Remote search: skip the video first", "warn")
+        else
+            os.queueEvent("youcube:remote_search", q)
         end
     elseif action == "text" then
         if yc_captured and p.text then
@@ -842,7 +888,26 @@ local function play_playlist(playlist)
 end
 
 -- Settings + hooks for the smart-TV screens
-local yc_ui_ctx = {
+local yc_net = libs.ycnet.new({
+    search_url = args.search_api, imgon = args.imgon,
+})
+libs.ycui.net_instance = yc_net
+libs.ycgallery.use(libs.ycui._h)
+libs.ycui._h.net = libs.ycnet
+
+local yc_ui_ctx
+yc_ui_ctx = {
+    gallery = (args.no_gallery ~= true) and libs.ycgallery or nil,
+    gallery_ctx = function()
+        return {
+            net = yc_net, history = yc_history,
+            shelves = { "trending music", "gaming", "lofi", "movie trailers" },
+            enqueue = function(url, title)
+                yc_up_next[#yc_up_next + 1] = { url = url, title = title }
+            end,
+            toast = function(t, k) libs.ycui.toast(t, k) end,
+        }
+    end,
     theater = yc_theater, history = yc_history, network = yc_network,
     get = function(key)
         if key == "name" then return yc_theater.name
@@ -911,9 +976,16 @@ local function main()
             url, first = first, nil
         else
             libs.youcubeapi.reset_term()
-            local action, value = libs.ycui.home(yc_ui_ctx)
-            if action ~= "play" then break end
-            url = value
+            if yc_pending_url then
+                url, yc_pending_url = yc_pending_url, nil
+            elseif #yc_up_next > 0 then
+                local nxt = table.remove(yc_up_next, 1)
+                url = nxt.url
+            else
+                local action, value = libs.ycui.home(yc_ui_ctx)
+                if action ~= "play" then break end
+                url = value
+            end
         end
         yc_history:note(url)
         run_media(url)
