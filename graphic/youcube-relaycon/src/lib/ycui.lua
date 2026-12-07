@@ -94,6 +94,9 @@ local function pull()
         elseif (ev == "http_success" or ev == "http_failure") and UI.net_instance then
             if UI.net_instance:handle(ev, e[2], e[3]) then return "net" end
         elseif ev == "term_resize" or ev == "monitor_resize" or ev == "ycui:redraw" then return "redraw"
+        elseif ev == "youcube:remote_play" or ev == "youcube:remote_search" then
+            -- unwinds whatever page is open; UI.home catches it and acts
+            error({ ycui_remote = true, kind = (ev == "youcube:remote_play") and "play" or "search", v = e[2] }, 0)
         end
     end
 end
@@ -751,7 +754,7 @@ end
 
 local TILES = {
     { label = "Search", icon = "(?)", action = "search" },
-    { label = "Recent", icon = "[>]", action = "recent" },
+    { label = "Gallery", icon = "[#]", action = "gallery" },
     { label = "Settings", icon = "{*}", action = "settings" },
     { label = "Power off", icon = "(o)", action = "exit" },
 }
@@ -873,8 +876,12 @@ end
     set = function(key, value) ... end,  -- also "unpair" | "newcode"
   }
   returns "play", urlOrSearch   |   "exit" ]]
-function UI.home(ctx)
+local function is_link(v) return type(v) == "string" and v:match("^https?://") ~= nil end
+
+local function home_inner(ctx, init)
     local page, seed = "home", nil
+    local G = ctx.gallery
+    if init and init.kind == "search" then page, seed = "results", init.v end
     while true do
         if page == "home" then
             local res, extra = page_home(ctx)
@@ -888,8 +895,27 @@ function UI.home(ctx)
                 suggest = function(text) return suggestions_for(ctx.history, text) end,
             })
             seed = nil
-            if kind then return "play", v end
-            page = "home"
+            if kind then
+                if G and not is_link(v) and v ~= "" then page, seed = "results", v
+                else return "play", v end
+            else
+                page = "home"
+            end
+        elseif page == "results" then
+            local q = seed
+            seed = nil
+            local r, v = G.results(ctx.gallery_ctx(), q)
+            if r == "play" then return "play", v
+            elseif r == "fallback" then return "play", q   -- search service down: let the YouCube server search
+            elseif r == "search" then page, seed = "search", v
+            else page, seed = "search", q end
+        elseif page == "gallery" then
+            if not G then page = "home" else
+                local r, v = G.shelves(ctx.gallery_ctx())
+                if r == "play" then return "play", v
+                elseif r == "search" then page, seed = "search", v
+                else page = "home" end
+            end
         elseif page == "recent" then
             local act, v = page_history(ctx)
             if act == "play" then return "play", v end
@@ -897,6 +923,21 @@ function UI.home(ctx)
         elseif page == "settings" then
             page_settings(ctx)
             page = "home"
+        end
+    end
+end
+
+function UI.home(ctx)
+    local init
+    while true do
+        local ok, a, b = pcall(home_inner, ctx, init)
+        init = nil
+        if ok then return a, b end
+        if type(a) == "table" and a.ycui_remote then
+            if a.kind == "play" then return "play", a.v end
+            init = a
+        else
+            error(a, 0)
         end
     end
 end
