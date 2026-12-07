@@ -2518,9 +2518,35 @@ youcubeRemoteUI = function()
     local w, h = term.getSize()
     local btns = {}
     local who = isPocket and ((os.getComputerLabel and os.getComputerLabel()) or ("Pocket " .. os.getComputerID())) or hubName
-    local REDRAW = { timer = true, modem_message = true }
+    local REDRAW = { timer = true, modem_message = true, paste = true }
 
     local function cur() return selTheater() end
+    local function cleanLink(v)
+        v = tostring(v or ""):gsub("%s", "")
+        if #v <= 300 and v:match("^https?://%S+$") then return v end
+    end
+    local function playLink(v)
+        local u = cleanLink(v)
+        if not u then setToast("That doesn't look like a link", "warn") return end
+        if sendYouCubeRemote("play", { url = u }) then setToast("Link sent to theater", "ok") end
+    end
+    local function askLink(enqueue)
+        local v = askText(enqueue and "Add link to queue" or "Play link", "Paste a link:", "")
+        if not v or v == "" then return end
+        local u = cleanLink(v)
+        if not u then setToast("That doesn't look like a link", "warn") return end
+        if enqueue then
+            if sendYouCubeRemote("enqueue", { url = u }) then setToast("Queued on theater", "ok") end
+        else
+            playLink(u)
+        end
+    end
+    local function askSearch()
+        local v = askText("Search YouTube", "Search:", "")
+        if v and v:match("%S") then
+            if sendYouCubeRemote("search", { query = v:sub(1, 100) }) then setToast("Search sent to theater", "ok") end
+        end
+    end
     local function st() local t = cur(); return t and t.st or nil end
     local function captured() local s = st(); return s and s.captured end
     local function announce(open) sendYouCubeRemote("session", { who = who, open = open }, true) end
@@ -2632,6 +2658,15 @@ youcubeRemoteUI = function()
                 setColors(term, colors.yellow, pal.bg)
                 term.setCursorPos(9, 14); term.write("Esc = stop")
             end
+
+            if h >= 19 then
+                setColors(term, pal.fg, pal.bg)
+                term.setCursorPos(2, 16); term.write("Send to theater:")
+                local bx = 2
+                bx = btn(17, bx, " Link ", colors.blue, colors.white, function() askLink(false) end)
+                bx = btn(17, bx, " Search ", colors.blue, colors.white, askSearch)
+                btn(17, bx, " Queue ", colors.gray, colors.white, function() askLink(true) end)
+            end
         end
 
         setColors(term, pal.footerFg, pal.footerBg)
@@ -2639,7 +2674,7 @@ youcubeRemoteUI = function()
         if captured() then
             term.write((" Keys go to the theater"):sub(1, w))
         else
-            term.write((" Space Pause S Skip R Restart Tab Next Esc"):sub(1, w))
+            term.write((" Space Pause S Skip L Link F Find Q Queue"):sub(1, w))
         end
         footerToast(w, h)
     end
@@ -2675,6 +2710,9 @@ youcubeRemoteUI = function()
                 elseif p1 == keys.s or p1 == keys.d then sendYouCubeRemote("skip")
                 elseif p1 == keys.r then sendYouCubeRemote("restart")
                 elseif p1 == keys.tab then switchTheater(1)
+                elseif p1 == keys.l then askLink(false)
+                elseif p1 == keys.f then askSearch()
+                elseif p1 == keys.q then askLink(true)
                 elseif p1 == keys.g then theatersScreen()
                 elseif p1 == keys.minus then stepVolume(-10)
                 elseif p1 == keys.equals then stepVolume(10)
@@ -2684,6 +2722,16 @@ youcubeRemoteUI = function()
         elseif ev == "char" then
             if captured() then
                 sendYouCubeRemote("keystroke", { key = p1 })
+            end
+        elseif ev == "paste" then
+            -- Ctrl+V on the remote: pasted text types into the theater when the keyboard
+            -- is on, otherwise a pasted link plays right away.
+            if captured() then
+                sendYouCubeRemote("text", { text = tostring(p1 or ""):sub(1, 500) })
+            elseif cleanLink(p1) then
+                playLink(p1)
+            else
+                setToast("Paste a link, or turn the keyboard on to type into the theater", "info")
             end
         elseif ev == "mouse_click" then
             for _, b in ipairs(btns) do
