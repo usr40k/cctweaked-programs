@@ -49,7 +49,7 @@ function Net:_start(job)
     self.n_active = self.n_active + 1
     job.started = os.clock()
     self.active[job.url] = job
-    local ok = pcall(http.request, { url = job.url, binary = false })
+    local ok = http and pcall(function() return http.request({ url = job.url, binary = false }) end)
     if not ok then self:_finish(job.url, nil) end
 end
 
