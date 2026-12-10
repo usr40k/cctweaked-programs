@@ -94,7 +94,7 @@ YouCube now opens on a home screen (Search / Recent / Settings / Power off) that
 with the arrow keys + Enter, a real keyboard, or a paired remote. Search has a full on-screen keyboard and
 suggestions from history (URLs and search terms are saved, local files never are).
 
-**Files needed next to `youcube.lua` (in `lib/`):** `ycauth.lua`, `yctheater.lua`, `ycui.lua` (plus the existing libs).
+**Files needed next to `youcube.lua` (in `lib/`):** `ycauth.lua`, `yctheater.lua`, `ycui.lua`, `ycbig.lua`, `ycnet.lua`, `ycgallery.lua` (plus the existing libs).
 Update `relay.lua` on the base and pockets too.
 
 **Pairing:** an unpaired theater shows a 6 digit code. In relaycon open `More > Theaters` (or press `G`),
@@ -113,3 +113,16 @@ not meant to stop someone who can sniff the wireless channel with their own tool
 
 Toasts appear when a theater connects/disconnects (in relaycon) and when a remote or the hub connects/disconnects
 (on the theater screen).
+
+### Gallery, search and big loading screens
+
+![logo](logo.svg)
+
+- **Gallery tile** on the home screen: YouTube-TV style shelves (recently played plus a few searches) with thumbnail cards. Open a card for a cover page with **Play** / **Add to queue**.
+- **Search** now shows thumbnail results. If the search service is unreachable (or `http` is disabled), it falls back to sending the text straight to the YouCube server like before.
+- **Loading screen**: huge block digits, a wide percent bar (parsed from the server's status text) and buffer prefill before playback starts.
+- **Piggybacking on public services, no server of your own:**
+  - search: Musiclo's API (`--search-api <url>`, default `https://ipod-2to6magyna-uc.a.run.app/`)
+  - thumbnails: imgon-cc / sanjuuni (`--imgon <url>`, default `https://imgon.cyberbit.dev`)
+  - `--no-gallery` turns all of this off. Both services must be reachable by CC's `http` API (check `http.rules` in the server config).
+- **From the pocket remote** (relaycon): **Link** (paste a URL to play now), **Search** (opens results on the TV) and **Queue** (play after the current video). `L` / `F` / `Q` work as keys, and pasting a link with Ctrl+V on the remote screen plays it; with *Send my keyboard* on, pasted text types into the theater instead.
