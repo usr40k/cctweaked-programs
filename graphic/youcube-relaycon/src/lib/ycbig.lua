@@ -96,6 +96,30 @@ function Big.parse_pct(msg)
     return nil
 end
 
+-- Tiny block-art mascot (g = green, w = white, k = black), 1 cell per pixel.
+local GATOR = {
+    "....gg......gg....",
+    "...gwkg....gkwg...",
+    ".gggggggggggggggg.",
+    "gggggggggggggggggg",
+    "gwgwgwgwgwgwgwgwgg",
+    ".gggggggggggggggg.",
+}
+function Big.gator(t, x, y)
+    local map = { g = colors.green, w = colors.white, k = colors.black }
+    for r, row in ipairs(GATOR) do
+        for c = 1, #row do
+            local col = map[row:sub(c, c)]
+            if col then
+                t.setCursorPos(x + c - 1, y + r - 1)
+                t.setBackgroundColor(col)
+                t.write(" ")
+            end
+        end
+    end
+    return #GATOR[1], #GATOR
+end
+
 --[[ Full loader screen.
   s = { title, status, pct (nil = indeterminate), phase (0..1 animation), step = "Searching", steps = {..}, thumb = bimg,
         draw_thumb = function(t, img, x, y, w, h) }
@@ -112,6 +136,12 @@ function Big.screen(t, s, theme)
         local tw = s.draw_thumb(t, s.thumb, 1, 1, w, 9) or 0
         top = 11
         if tw == 0 then top = 2 end
+    end
+
+    if top == 2 and h >= 24 and w >= 20 then
+        local gw = #GATOR[1]
+        Big.gator(t, math.floor((w - gw) / 2) + 1, 2)
+        top = 9
     end
 
     local title = tostring(s.title or "")
