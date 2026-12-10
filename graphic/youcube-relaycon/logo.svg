@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Alligator peeking over a movie theater marquee">
+  <title>Interior Crocodile Alligator Cinema</title>
+  <rect width="512" height="512" rx="72" fill="#0b1220"/>
+  <!-- spotlight beams -->
+  <polygon points="96,0 150,0 250,330 190,330" fill="#00ffff" opacity=".10"/>
+  <polygon points="416,0 362,0 262,330 322,330" fill="#00ffff" opacity=".10"/>
+  <!-- projector window glow -->
+  <circle cx="256" cy="150" r="120" fill="#00ffff" opacity=".08"/>
+  <!-- alligator -->
+  <g>
+    <path d="M70 300 C70 205 150 150 256 150 C362 150 442 205 442 300 L442 330 L70 330 Z" fill="#3f9d3a"/>
+    <!-- snout -->
+    <path d="M150 300 C150 262 190 244 256 244 C322 244 362 262 362 300 L362 330 L150 330 Z" fill="#4fb548"/>
+    <circle cx="222" cy="272" r="7" fill="#1d4d1b"/>
+    <circle cx="290" cy="272" r="7" fill="#1d4d1b"/>
+    <!-- eyes on top of the head -->
+    <circle cx="168" cy="178" r="30" fill="#4fb548"/>
+    <circle cx="344" cy="178" r="30" fill="#4fb548"/>
+    <circle cx="168" cy="178" r="20" fill="#fffbe6"/>
+    <circle cx="344" cy="178" r="20" fill="#fffbe6"/>
+    <ellipse cx="176" cy="180" rx="7" ry="13" fill="#0b1220"/>
+    <ellipse cx="352" cy="180" rx="7" ry="13" fill="#0b1220"/>
+    <!-- brows -->
+    <path d="M140 160 Q168 140 196 156" stroke="#1d4d1b" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <path d="M372 160 Q344 140 316 156" stroke="#1d4d1b" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <!-- bumps -->
+    <g fill="#2f7d2b"><circle cx="256" cy="158" r="9"/><circle cx="224" cy="156" r="7"/><circle cx="288" cy="156" r="7"/></g>
+  </g>
+  <!-- teeth -->
+  <g fill="#fffbe6">
+    <path d="M168 330 l12 -26 l12 26z"/><path d="M200 330 l10 -20 l10 20z"/><path d="M232 330 l12 -26 l12 26z"/>
+    <path d="M268 330 l12 -26 l12 26z"/><path d="M300 330 l10 -20 l10 20z"/><path d="M332 330 l12 -26 l12 26z"/>
+  </g>
+  <!-- marquee / theater front -->
+  <rect x="40" y="330" width="432" height="44" rx="10" fill="#7a1022"/>
+  <rect x="40" y="330" width="432" height="10" fill="#9b1b30"/>
+  <g fill="#ffe27a">
+    <circle cx="68" cy="352" r="5"/><circle cx="108" cy="352" r="5"/><circle cx="148" cy="352" r="5"/><circle cx="188" cy="352" r="5"/>
+    <circle cx="228" cy="352" r="5"/><circle cx="268" cy="352" r="5"/><circle cx="308" cy="352" r="5"/><circle cx="348" cy="352" r="5"/>
+    <circle cx="388" cy="352" r="5"/><circle cx="428" cy="352" r="5"/><circle cx="448" cy="352" r="5"/>
+  </g>
+  <rect x="40" y="374" width="432" height="98" rx="14" fill="#101a2e" stroke="#00ffff" stroke-width="3"/>
+  <text x="256" y="414" text-anchor="middle" font-family="Verdana, DejaVu Sans, sans-serif" font-weight="700" font-size="30" fill="#00ffff" letter-spacing="3">NOW SHOWING</text>
+  <text x="256" y="452" text-anchor="middle" font-family="Verdana, DejaVu Sans, sans-serif" font-size="22" fill="#ffffff" letter-spacing="2">INTERIOR CROCODILE ALLIGATOR</text>
+  <!-- tickets + popcorn -->
+  <g transform="translate(60 120) rotate(-14)">
+    <rect width="64" height="34" rx="5" fill="#ffe27a"/><circle cx="0" cy="17" r="6" fill="#0b1220"/><circle cx="64" cy="17" r="6" fill="#0b1220"/>
+    <text x="32" y="23" text-anchor="middle" font-family="Verdana, sans-serif" font-size="14" font-weight="700" fill="#7a1022">ADMIT</text>
+  </g>
+</svg>
